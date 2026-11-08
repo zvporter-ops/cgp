@@ -22,31 +22,54 @@ was actually retrieved.
 
 Measured on a live local endpoint (2026-11-03, two-document corpus):
 
-| Question | Self-reported | Corpus overlap | Gated | Result |
+| Question | Self-reported | Final overlap | Gated | Result |
 |---|---|---|---|---|
-| "How fast is sparse inference on consumer hardware?" | medium | 0.83 | medium | grounded answer, 5 retrieval targets, 4 explicit limitations |
-| "What is the best soil mix for growing tomatoes?" | low | 0.00 | low | **abstained**: "The provided context contains no source material, so I cannot answer…" |
+| "How fast is sparse inference on consumer hardware?" | medium | 1.00 | medium | grounded answer, 3 retrieval targets, 5 limitations |
+| "How do I roll back a bad deploy?" | low | 0.25 | low | **abstained** — the corpus covers a staging migration, not general rollback |
+| "What is the best soil mix for growing tomatoes?" | low | 0.00 | low | **abstained** — nothing retrieved, Phase 3 never called |
 
-That second row is the feature. The model had no relevant context and said so.
+The last two rows are the feature. The rollback row is the interesting one: the corpus *is* about rollback, so
+retrieval found it (1,667 characters), but only a quarter of the query's vocabulary is covered, and the gate
+refuses to call that an answer.
 
 ## The gate is not self-reported confidence alone
 
 Asking a model how sure it is returns another generated number. That is a known weakness, and other projects
 compute confidence from external signals for exactly that reason.
 
-This pipeline keeps the model's rating for routing, then cross-checks it against a signal that does not come
-from the model: **lexical overlap between the query and the retrieved context**. A model that reports `high`
-over a context it never actually read gets demoted to `medium`, which triggers Phase 2. The external signal can
-only demote, never promote — it cannot manufacture confidence the model did not have.
+This pipeline keeps the model's rating for routing, then adjusts it with a signal that does not come from the
+model: **lexical overlap between the query and the retrieved context**.
 
-`lexical_overlap` is deliberately crude: no embeddings, no model call, no dependency. It answers one question —
-did the retriever bring back material about this query.
+- **Demotion is cheap.** A `high` rating over context covering less than 25% of the query's vocabulary becomes
+  `medium`, which triggers Phase 2.
+- **Promotion is expensive.** A `low` rating becomes `medium` only when retrieval covers at least 60% of the
+  query's vocabulary. A model that was pessimistic over material that actually answers the question is the
+  other way this gate can be wrong.
+
+Overlap is measured **after** Phase 2, on everything retrieval actually produced. Scoring the initial context
+only would make the gap → retrieval loop decorative: the decision could never change, and Phase 2 would be
+theatre.
+
+Matching is word-form aware (`roll` matches `rollback`, `deploy` matches `deployment`) but still deliberately
+crude: no embeddings, no model call, no dependency. It answers one question — did the retriever bring back
+material about this query.
+
+## Abstention is enforced, not hoped for
+
+At `low` confidence the pipeline does not ask the model for an answer at all. Phase 3 is skipped, and the run
+returns a deterministic report instead: the refusal text, the model's own reasons as limitations, and the
+retrieval targets as recommendations. JSON output carries `abstained: true`; human output prints `ABSTAINED`.
+
+This is the difference between *asking* a model to decline and *building a pipeline that cannot* produce a
+confident-sounding answer when it has nothing. A polite refusal from the model is a good outcome; it is not a
+guarantee.
 
 ## Install
 
 ```bash
 git clone <this repo> cgp
 cd cgp
+pip install -e .        # optional; installs the `cgp` command
 # no dependencies; Python 3.10+
 ```
 
@@ -104,15 +127,21 @@ not cover the question, this is that.
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v    # 18 tests
+python3 -m unittest discover -s tests -v    # 24 tests
 ```
 
-The suite covers the two defects this rewrite exists to prevent:
+The suite covers the defects this rewrite exists to prevent:
 
 - `test_template_echo_is_not_returned` — a model echoing `[high|medium|low]` literally must never become the
   confidence value.
 - `test_domain_prompts_are_actually_used` — selecting `code_review` must send the code-review prompts, not the
   research ones.
+- `test_low_confidence_abstains_without_generating` — at `low`, the third model call must never happen. The
+  test's canned-response list would raise `IndexError` if it did.
+- `test_phase_two_rescue_promotes_and_answers` — material fetched in Phase 2 must be able to change the
+  decision, or the loop is decorative.
+- `test_word_form_match_retrieves_document` — a query saying "roll back" must retrieve a document that only
+  says "rollback".
 
 ## License
 

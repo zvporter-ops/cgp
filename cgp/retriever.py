@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Protocol
 
+from .confidence import related
+
 _WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
 _STOP = {
     "the", "and", "for", "with", "that", "this", "from", "what", "when", "where",
@@ -70,7 +72,11 @@ class TextCorpusRetriever:
         scored = []
         for path, text in self._documents:
             words = _words(text)
-            overlap = len(query_words & words) / max(len(query_words), 1)
+            # Word-form aware: a document about "rollback" is relevant to a query
+            # asking to "roll back". Exact token matching returns nothing there.
+            hits = sum(1 for word in query_words
+                       if any(related(word, candidate) for candidate in words))
+            overlap = hits / max(len(query_words), 1)
             scored.append((overlap, path, text))
         scored.sort(key=lambda item: item[0], reverse=True)
         return scored

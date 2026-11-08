@@ -34,6 +34,7 @@ class CGPRun:
     context_requests: list[str] = field(default_factory=list)
     phases: list[dict] = field(default_factory=list)
     context_chars: int = 0
+    abstained: bool = False
 
     def to_dict(self):
         return {
@@ -41,6 +42,7 @@ class CGPRun:
             "domain": self.domain,
             "confidence": self.confidence,
             "self_reported": self.self_reported,
+            "abstained": self.abstained,
             "overlap": round(self.overlap, 3),
             "context_chars": self.context_chars,
             "answer": self.answer,
@@ -137,7 +139,37 @@ def orchestrator(query, retriever, llm, domain="research", prompts=None,
             full_context = initial_context + "\n\n## ADDITIONAL CONTEXT\n" + "\n\n".join(extra)
             run.context_chars = len(full_context)
 
-    # Phase 3 -- answer over everything retrieved.
+    # Re-gate on everything retrieval actually produced. Phase 1 rated a context
+    # that may have been empty; scoring the initial context only would make the
+    # gap -> retrieval loop decorative, because the decision could never change.
+    final_overlap = lexical_overlap(query, full_context)
+    run.overlap = final_overlap
+    run.confidence = gate(self_reported, final_overlap, min_overlap=min_overlap)
+    run.phases.append({"phase": "gate", "self_reported": self_reported,
+                       "initial_overlap": round(overlap, 3),
+                       "final_overlap": round(final_overlap, 3),
+                       "gated": run.confidence})
+    if verbose:
+        print(f"gate: self={self_reported} initial={overlap:.2f} "
+              f"final={final_overlap:.2f} gated={run.confidence}")
+
+    # Phase 3 -- answer over everything retrieved, unless the gate said "low".
+    # At that level no generation call is made: the run is marked abstained and the
+    # report is assembled from the assessment and the retrieval targets. A low
+    # confidence answer would be exactly the confabulation this pipeline exists to
+    # prevent, so it is never requested.
+    if run.confidence == "low":
+        run.abstained = True
+        run.answer = (
+            f"Abstained: the retrieved context does not support an answer "
+            f"(confidence={run.confidence}, corpus overlap={run.overlap:.2f}). "
+            f"No answer was generated."
+        )
+        run.limitations = [item for item in _bullets(run.phases[0]["raw"])
+                           if not item.lower().startswith("confidence")]
+        run.recommendations = list(run.context_requests)
+        return run
+
     raw_3 = llm(prompts["phase3"],
                 f"## CONTEXT\n{full_context or '(no context retrieved)'}\n\n"
                 f"## CONFIDENCE ASSESSMENT\n{raw_1}\n\n"

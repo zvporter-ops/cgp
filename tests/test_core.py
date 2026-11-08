@@ -55,11 +55,20 @@ class TestGate(unittest.TestCase):
     def test_high_kept_when_overlap_sufficient(self):
         self.assertEqual(gate("high", 0.8), "high")
 
-    def test_low_is_never_promoted(self):
-        self.assertEqual(gate("low", 0.9), "low")
+    def test_low_is_promoted_only_on_strong_overlap(self):
+        self.assertEqual(gate("low", 0.9), "medium")
+        self.assertEqual(gate("low", 0.3), "low")
 
     def test_overlap_is_a_fraction(self):
         self.assertAlmostEqual(lexical_overlap("sparse inference hardware", "sparse inference"), 2 / 3)
+
+    def test_overlap_matches_word_forms(self):
+        # "roll"/"back" must reach "rollback", "deploy" must reach "deployment".
+        self.assertGreater(lexical_overlap("roll back the deploy", "the rollback procedure for deployment"), 0.5)
+
+    def test_overlap_does_not_match_unrelated_stems(self):
+        # "sparse" and "spark" share four characters but are different words.
+        self.assertEqual(lexical_overlap("sparse inference", "spark plugs"), 0.0)
 
 
 class TestParsing(unittest.TestCase):
@@ -113,6 +122,51 @@ class TestOrchestrator(unittest.TestCase):
         self.assertEqual(run.context_requests, ["the actual topic"])
         self.assertIn("the actual topic", retriever.calls)
 
+    def test_low_confidence_abstains_without_generating(self):
+        # The guarantee: at "low" the pipeline never asks for an answer.
+        retriever = FakeRetriever({"unrelated question": ""})
+        llm = RecordingLLM([
+            "CONFIDENCE: [low]\nREASONS:\n- no context was retrieved\n- the corpus is silent on this",
+            "CONTEXT_NEEDED:\n- the actual topic",
+        ])
+        run = orchestrator("unrelated question", retriever, llm)
+        self.assertTrue(run.abstained)
+        self.assertIn("Abstained", run.answer)
+        # exactly phase 1 + phase 2; a third call would have raised IndexError
+        self.assertEqual(len(llm.system_prompts), 2)
+        self.assertIn("no context was retrieved", run.limitations)
+        self.assertEqual(run.recommendations, ["the actual topic"])
+        self.assertIs(run.to_dict()["abstained"], True)
+
+    def test_medium_confidence_still_answers(self):
+        retriever = FakeRetriever({"sparse inference hardware": "sparse inference hardware benchmark notes"})
+        llm = RecordingLLM([
+            "CONFIDENCE: [medium]\nREASONS:\n- partly covered",
+            "CONTEXT_NEEDED:\n- decode speed numbers",
+            "ANSWER:\nViable.\n\nLIMITATIONS:\n- thin\n\nRECOMMENDATIONS:\n- benchmark",
+        ])
+        run = orchestrator("sparse inference hardware", retriever, llm)
+        self.assertFalse(run.abstained)
+        self.assertEqual(len(llm.system_prompts), 3)
+        self.assertIn("Viable", run.answer)
+
+    def test_phase_two_rescue_promotes_and_answers(self):
+        # Phase 1 saw nothing; Phase 2 fetched material that covers the query.
+        retriever = FakeRetriever({
+            "sparse inference hardware": "",
+            "sparse inference benchmarks": "sparse inference hardware benchmarks on 128GB unified memory",
+        })
+        llm = RecordingLLM([
+            "CONFIDENCE: [low]\nREASONS:\n- nothing was retrieved",
+            "CONTEXT_NEEDED:\n- sparse inference benchmarks",
+            "ANSWER:\nIt is viable.\n\nLIMITATIONS:\n- none\n\nRECOMMENDATIONS:\n- none",
+        ])
+        run = orchestrator("sparse inference hardware", retriever, llm)
+        self.assertFalse(run.abstained)
+        self.assertEqual(run.confidence, "medium")
+        self.assertEqual(len(llm.system_prompts), 3)
+        self.assertGreater(run.overlap, 0.6)
+
     def test_domain_prompts_are_actually_used(self):
         # The defect this guards: building domain prompts then calling a hardcoded set.
         retriever = FakeRetriever({"x": "code and tests"})
@@ -158,6 +212,15 @@ class TestRetriever(unittest.TestCase):
             (root / "a.md").write_text("gardening notes")
             retriever = TextCorpusRetriever(root)
             self.assertEqual(retriever.retrieve("quantum chromodynamics"), "")
+
+    def test_word_form_match_retrieves_document(self):
+        # "roll back" must find a document that only says "rollback".
+        import tempfile, pathlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "rb.md").write_text("The rollback command runs against the previous snapshot.")
+            retriever = TextCorpusRetriever(root)
+            self.assertIn("rollback", retriever.retrieve("how do I roll back"))
 
 
 if __name__ == "__main__":

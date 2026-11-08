@@ -32,6 +32,8 @@ def _cmd_ask(args):
     else:
         print(f"confidence: {run.confidence} (self-reported {run.self_reported}, "
               f"corpus overlap {run.overlap:.2f})")
+        if run.abstained:
+            print("ABSTAINED — no answer was generated")
         if run.context_requests:
             print("retrieval targets: " + "; ".join(run.context_requests))
         print("\n" + run.answer)

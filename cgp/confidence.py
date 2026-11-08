@@ -6,9 +6,11 @@ self-reported ``high`` on its own: it cross-checks the answer against a signal t
 does not come from the model at all -- how much of the query's vocabulary actually
 appears in the retrieved context.
 
-The model's own rating still drives routing; the overlap signal can only *demote*
-it. A model that says "high" over a context it never read is the exact failure this
-guards against.
+The model's own rating still drives routing; the overlap signal adjusts it. Thin
+retrieval demotes a ``high`` rating -- a model that says "high" over a context it
+never read is the exact failure this guards against. A ``low`` rating is lifted only
+when retrieval covers most of the query's vocabulary, because pessimism over
+genuinely relevant material is the other way the gate can be wrong.
 """
 
 from __future__ import annotations
@@ -66,8 +68,23 @@ def _content_words(text):
     return {word.lower() for word in _WORD.findall(text)} - _STOP
 
 
+def related(left, right):
+    """True when two words are the same word form.
+
+    Exact comparison misses the variants that matter: "roll" never equals
+    "rollback", "deploy" never equals "deployment". One being a prefix of the
+    other catches those. The four-character floor stops "sparse"/"spark" from
+    colliding on a shared stem.
+    """
+    if left == right:
+        return True
+    if len(left) < 4 or len(right) < 4:
+        return False
+    return left.startswith(right) or right.startswith(left)
+
+
 def lexical_overlap(query, context):
-    """Fraction of the query's content words that appear in the context.
+    """Fraction of the query's content words that the context covers.
 
     A crude signal on purpose: no embeddings, no model call, no dependency. It answers
     one question -- did the retriever actually bring back material about this query?
@@ -76,12 +93,23 @@ def lexical_overlap(query, context):
     if not query_words:
         return 1.0
     context_words = _content_words(context)
-    return len(query_words & context_words) / len(query_words)
+    covered = sum(1 for word in query_words
+                  if any(related(word, candidate) for candidate in context_words))
+    return covered / len(query_words)
 
 
-def gate(self_reported, overlap, min_overlap=0.25):
-    """Demote a self-reported level when the retrieved context does not support it."""
+def gate(self_reported, overlap, min_overlap=0.25, promote_overlap=0.6):
+    """Adjust a self-reported level using the external overlap signal.
+
+    Demotion is cheap: a ``high`` rating over thin retrieval is the failure this
+    module exists to catch. Promotion is expensive: a ``low`` rating is lifted only
+    when the retrieved context covers most of the query's vocabulary, because a
+    model's pessimism over genuinely relevant material is the other way this gate
+    can be wrong.
+    """
     level = self_reported if self_reported in LEVELS else "medium"
     if level == "high" and overlap < min_overlap:
+        return "medium"
+    if level == "low" and overlap >= promote_overlap:
         return "medium"
     return level
