@@ -117,12 +117,19 @@ model keeps thinking, spends the output budget on its trace, and returns `conten
 
 ## Honest positioning
 
-"Confidence gating" is a crowded term. Projects such as `vinimabreu/confidence-gate` (output trust gate),
-`SamGMonte/confidence-gating` (expected-cost routing), and confidence-gated chain-of-thought research all gate
-on confidence. What is different here is Phase 2: the model's admission of a gap becomes a **retrieval query
-against your own corpus**, and the loop closes by re-reading, not by routing to a human or another model. If you
-want a rigorous output validator, use one of those; if you want a local model that refuses when your notes do
-not cover the question, this is that.
+"Confidence gating" is a crowded term, and the neighbours are worth naming precisely:
+
+- [`vinimabreu/confidence-gate`](https://github.com/vinimabreu/confidence-gate) validates output structure and
+  scores confidence from external signals, then routes to auto-accept, human review, or abstain.
+- [`SamuelGMonte/confidence-gating`](https://github.com/SamuelGMonte/confidence-gating) turns gating into
+  expected-cost routing and learns the threshold from your data.
+- [`akbar-yusupov/ContextGate`](https://github.com/akbar-yusupov/ContextGate) gates RAG answers on retrieval
+  evidence and returns structured abstentions.
+
+All three gate on confidence. What is different here is Phase 2: the model's admission of a gap becomes a
+**retrieval query against your own corpus**, and the loop closes by re-reading — not by routing to a human,
+another model, or a schema check. If you want a rigorous output validator, use one of those; if you want a
+local model that refuses when your notes do not cover the question, this is that.
 
 ## Tests
 
