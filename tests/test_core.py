@@ -135,6 +135,8 @@ class TestOrchestrator(unittest.TestCase):
         # exactly phase 1 + phase 2; a third call would have raised IndexError
         self.assertEqual(len(llm.system_prompts), 2)
         self.assertIn("no context was retrieved", run.limitations)
+        # the "REASONS:" section header is a marker, not a limitation
+        self.assertFalse(any(item.lower().startswith("reasons") for item in run.limitations))
         self.assertEqual(run.recommendations, ["the actual topic"])
         self.assertIs(run.to_dict()["abstained"], True)
 

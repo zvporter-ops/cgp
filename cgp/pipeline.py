@@ -166,7 +166,7 @@ def orchestrator(query, retriever, llm, domain="research", prompts=None,
             f"No answer was generated."
         )
         run.limitations = [item for item in _bullets(run.phases[0]["raw"])
-                           if not item.lower().startswith("confidence")]
+                           if not item.lower().startswith(("confidence", "reasons"))]
         run.recommendations = list(run.context_requests)
         return run
 

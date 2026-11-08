@@ -64,6 +64,11 @@ This is the difference between *asking* a model to decline and *building a pipel
 confident-sounding answer when it has nothing. A polite refusal from the model is a good outcome; it is not a
 guarantee.
 
+## See it run
+
+[`docs/demo.md`](docs/demo.md) has three captured runs against the bundled corpus — a grounded answer, a
+partial-coverage abstention, and an empty-corpus abstention, each with the unedited CLI output.
+
 ## Install
 
 ```bash
@@ -149,6 +154,15 @@ The suite covers the defects this rewrite exists to prevent:
   decision, or the loop is decorative.
 - `test_word_form_match_retrieves_document` — a query saying "roll back" must retrieve a document that only
   says "rollback".
+
+## Related
+
+- [`transcript-forge`](https://github.com/YOUR_USER/transcript-forge) — quote-gate verification for generated
+  text; the same distrust of fluent prose, applied to transcripts
+- [`hermes-ops`](https://github.com/YOUR_USER/hermes-ops) — endpoint health checks and benchmarking for the
+  local models this pipeline runs on
+- [`hermes-skills`](https://github.com/YOUR_USER/hermes-skills) — includes `confidence-gated-pipeline`, the
+  procedure this repo implements
 
 ## License
 
