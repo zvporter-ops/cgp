@@ -157,11 +157,11 @@ The suite covers the defects this rewrite exists to prevent:
 
 ## Related
 
-- [`transcript-forge`](https://github.com/YOUR_USER/transcript-forge) — quote-gate verification for generated
+- [`transcript-forge`](https://github.com/zvporter-ops/transcript-forge) — quote-gate verification for generated
   text; the same distrust of fluent prose, applied to transcripts
-- [`hermes-ops`](https://github.com/YOUR_USER/hermes-ops) — endpoint health checks and benchmarking for the
+- [`hermes-ops`](https://github.com/zvporter-ops/hermes-ops) — endpoint health checks and benchmarking for the
   local models this pipeline runs on
-- [`hermes-skills`](https://github.com/YOUR_USER/hermes-skills) — includes `confidence-gated-pipeline`, the
+- [`hermes-skills`](https://github.com/zvporter-ops/hermes-skills) — includes `confidence-gated-pipeline`, the
   procedure this repo implements
 
 ## License
